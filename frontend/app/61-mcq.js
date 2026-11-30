@@ -40,7 +40,7 @@
     const today = new Date().toISOString().slice(0, 10);
     if (!force && (log.day === today && log.n >= TOPUPS_PER_DAY || Date.now() - log.last < TOPUP_GAP_H * 3600e3)) return { added: 0 };
     const extra = load(K_EXTRA, []);
-    if (extra.length >= MAX_EXTRA && !force) return { added: 0 };
+    
     const pool = all();
     const topic = topicWanted || topics().map(t => [t, pool.filter(q => q.topic === t).length]).sort((a, b) => a[1] - b[1])[0]?.[0];
     if (!topic) return { added: 0 };
@@ -51,7 +51,7 @@
       if (!r.ok) throw new Error(j.code === 'daily_limit' ? j.error : r.status === 429 ? 'The free AI quota is used up for now.' : (j.error || 'Server error ' + r.status));
       const seen = new Set(pool.map(q => norm(q.stem)).concat(load(K_BLOCK + 'Stems', [])));
       const fresh = (j.questions || []).filter(q => !seen.has(norm(q.stem))).map(q => ({ ...q, explain: q.explanation, id: 'ai-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), topic, added: today, model: j.model || '' }));
-      save(K_EXTRA, extra.concat(fresh).slice(-MAX_EXTRA));
+      save(K_EXTRA, extra.concat(fresh)); // never drop older questions; if phone storage is full the new ones simply are not kept
       save(K_TOP, { last: Date.now(), day: today, n: (log.day === today ? log.n : 0) + 1 });
       return { added: fresh.length, topic };
     } finally { topping = false; }
@@ -121,7 +121,7 @@
       const qs = (j.questions || []).map(q => ({ ...q, explain: q.explanation || q.explain, id: 'ai-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), topic, added: today, model: j.model || '', src: 'ai' }));
       if (qs.length < 3) throw new Error('The AI did not return enough good questions this time. Please try again.');
       const seen = new Set(pool.map(q => norm(q.stem)));
-      save(K_EXTRA, load(K_EXTRA, []).concat(qs.filter(q => !seen.has(norm(q.stem))).map(({ src, ...q }) => q)).slice(-MAX_EXTRA));
+      save(K_EXTRA, load(K_EXTRA, []).concat(qs.filter(q => !seen.has(norm(q.stem))).map(({ src, ...q }) => q))); // V16.19: no automatic deletion
       st.quiz = true;
       st.qs = qs.map(q => { const order = shuffle([0, 1, 2, 3]); return { ...q, opts: order.map(i => q.options[i]), correct: order.indexOf(q.answer) }; });
       st.i = 0; st.score = 0; show();
